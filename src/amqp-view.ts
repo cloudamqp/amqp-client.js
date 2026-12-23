@@ -460,7 +460,8 @@ export class AMQPView extends DataView<Uint8Array["buffer"]> {
   getByteArray(byteOffset: number, littleEndian?: boolean): [Uint8Array, number] {
     const len = this.getUint32(byteOffset, littleEndian)
     byteOffset += 4
-    const v = new Uint8Array(this.buffer, this.byteOffset + byteOffset, len)
+    // copy, the underlying buffer is reused for later frames
+    const v = new Uint8Array(this.buffer, this.byteOffset + byteOffset, len).slice()
     return [v, len + 4]
   }
 
