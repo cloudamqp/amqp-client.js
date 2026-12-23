@@ -161,13 +161,16 @@ export class AMQPWebSocketClient extends AMQPBaseClient {
     while (bufPos < buf.byteLength) {
       // read frame size of next frame
       if (this.frameSize === 0) {
-        // first 7 bytes of a frame was split over two reads, this reads the second part
+        // the first 7 bytes of a frame were split over reads; this reads the rest.
+        // The header can span more than two reads, so only take the size once all
+        // 7 bytes are in frameBuffer.
         if (this.framePos !== 0) {
-          const len = 7 - this.framePos
+          const len = Math.min(7 - this.framePos, buf.byteLength - bufPos)
           this.frameBuffer.set(new Uint8Array(buf, bufPos, len), this.framePos)
-          this.frameSize = new DataView(this.frameBuffer.buffer).getInt32(bufPos + 3) + 8
           this.framePos += len
           bufPos += len
+          if (this.framePos < 7) continue // header still incomplete, wait for more
+          this.frameSize = new DataView(this.frameBuffer.buffer).getInt32(3) + 8
           continue
         }
         // frame header is split over multiple reads, copy to frameBuffer

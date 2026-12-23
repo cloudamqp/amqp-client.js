@@ -779,6 +779,26 @@ test("can handle frames split over socket reads", async () => {
   expect(i).toEqual(msgs)
 }, 10_000)
 
+test("WebSocket client can handle frames split over messages", () => {
+  // connection.blocked("low on memory") followed by connection.unblocked
+  const reason = new TextEncoder().encode("low on memory")
+  const size = 5 + reason.length
+  const frames = new Uint8Array([
+    ...[1, 0, 0, 0, 0, 0, size, 0, 10, 0, 60, reason.length, ...reason, 206],
+    ...[1, 0, 0, 0, 0, 0, 4, 0, 10, 0, 61, 206],
+  ])
+  for (let chunkSize = 1; chunkSize <= frames.length; chunkSize++) {
+    const amqp = new AMQPWebSocketClient({ url: "ws://127.0.0.1:15670/ws/amqp" })
+    const events: string[] = []
+    amqp.onblocked = (reason) => events.push(reason)
+    amqp.onunblocked = () => events.push("unblocked")
+    for (let i = 0; i < frames.length; i += chunkSize) {
+      amqp["handleMessage"]({ data: frames.slice(i, i + chunkSize).buffer } as MessageEvent)
+    }
+    expect(events, `chunks of ${chunkSize} bytes`).toEqual(["low on memory", "unblocked"])
+  }
+})
+
 test("have to connect socket before opening channels", async () => {
   const amqp = getNewClient()
   await expect(amqp.channel()).rejects.toThrow(/Connection closed/)
