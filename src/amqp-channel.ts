@@ -835,22 +835,26 @@ export class AMQPChannel {
   setClosed(err?: Error): void {
     const closedByServer = err !== undefined
     err ||= new Error("Connection closed by client")
-    if (!this.closed) {
-      this.closed = true
-      // On client-initiated close, consumers resolve cleanly (no error).
-      // Only propagate the error when the server closed the channel/connection.
-      this.consumers.forEach((consumer) => consumer.setClosed(closedByServer ? err : undefined))
-      this.consumers.clear()
+    // close() has already set this.closed, but the cleanup below still has to run
+    const alreadyClosed = this.closed
+    this.closed = true
+    // On client-initiated close, consumers resolve cleanly (no error).
+    // Only propagate the error when the server closed the channel/connection.
+    this.consumers.forEach((consumer) => consumer.setClosed(closedByServer ? err : undefined))
+    this.consumers.clear()
 
-      // Reject all pending RPC callbacks
-      this.rpcCallbacks.forEach(([, reject]) => reject(err))
-      this.rpcCallbacks.length = 0
+    // A close() still waiting for close-ok is the last RPC. The client closed the
+    // connection, so the channel is closed as requested: resolve it
+    if (alreadyClosed && !closedByServer) this.rpcCallbacks.pop()?.[0]()
 
-      // Reject and clear all unconfirmed publishes
-      this.unconfirmedPublishes.forEach(([, , reject]) => reject(err))
-      this.unconfirmedPublishes.length = 0
-      if (closedByServer) this.onerror(err.message)
-    }
+    // Reject all pending RPC callbacks
+    this.rpcCallbacks.forEach(([, reject]) => reject(err))
+    this.rpcCallbacks.length = 0
+
+    // Reject and clear all unconfirmed publishes
+    this.unconfirmedPublishes.forEach(([, , reject]) => reject(err))
+    this.unconfirmedPublishes.length = 0
+    if (closedByServer && !alreadyClosed) this.onerror(err.message)
   }
 
   /**
