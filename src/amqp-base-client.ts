@@ -465,9 +465,9 @@ export abstract class AMQPBaseClient {
                   break
                 }
                 case AMQPFrame.ChannelMethod.CLOSE_OK: {
+                  channel.resolveRPC() // before setClosed(), which rejects pending RPCs
                   channel.setClosed()
                   delete this.channels[channelId]
-                  channel.resolveRPC()
                   break
                 }
                 default:

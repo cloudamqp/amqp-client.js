@@ -323,6 +323,51 @@ test("can close a channel", async () => {
   await expect(ch.close()).rejects.toThrow("Channel is closed")
 })
 
+test("closing a channel ends its consumers", async () => {
+  const amqp = getNewClient()
+  const conn = await amqp.connect()
+  const ch = await conn.channel()
+  const q = await ch.queueDeclare("")
+  const callbackConsumer = await ch.basicConsume(q.name, {}, () => {})
+  const generatorConsumer = await ch.basicConsume(q.name, {})
+  const waiting = callbackConsumer.wait(1000)
+  const next = Promise.race([
+    generatorConsumer.messages.next(),
+    new Promise((resolve) => setTimeout(resolve, 1000, "still waiting")),
+  ])
+  await ch.close()
+  await expect(waiting).resolves.toBeUndefined()
+  await expect(next).resolves.toEqual({ done: true, value: undefined })
+  await conn.close()
+})
+
+test("a channel and its connection can be closed at the same time", async () => {
+  const conn = await getNewClient().connect()
+  const ch = await conn.channel()
+  const result = Promise.race([
+    Promise.all([ch.close(), conn.close()]).then(() => "closed"),
+    new Promise((resolve) => setTimeout(resolve, 1000, "still pending")),
+  ])
+  await expect(result).resolves.toEqual("closed")
+})
+
+test("channel close rejects if the connection drops before close-ok", async () => {
+  const amqp = getNewClient()
+  const conn = await amqp.connect()
+  const ch = await conn.channel()
+  await ch.confirmSelect()
+  // Nothing reaches the broker, so neither the confirm nor close-ok arrives
+  vi.spyOn(amqp, "send").mockResolvedValue()
+  const settled = Promise.allSettled([ch.basicPublish("amq.fanout", "rk", "body"), ch.close()])
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  amqp.socket?.destroy()
+  const results = await Promise.race([settled, new Promise((resolve) => setTimeout(resolve, 1000, "still pending"))])
+  expect(results).toMatchObject([
+    { status: "rejected", reason: { message: "Socket closed" } },
+    { status: "rejected", reason: { message: "Socket closed" } },
+  ])
+})
+
 test("connection error raises everywhere", async () => {
   const amqp = getNewClient()
   const conn = await amqp.connect()
