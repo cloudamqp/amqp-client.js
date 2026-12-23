@@ -409,6 +409,17 @@ test("close resolves when the socket closes before the close frame is sent", asy
   socket.destroy()
 })
 
+test("can close after a close with a too long reason", async () => {
+  const amqp = getNewClient()
+  const conn = await amqp.connect()
+  const ch = await conn.channel()
+  const reason = "x".repeat(256)
+  expect(() => ch.close(reason)).toThrow("Short string too long")
+  await expect(ch.close()).resolves.toBeUndefined()
+  expect(() => conn.close(reason)).toThrow("Short string too long")
+  await expect(conn.close()).resolves.toBeUndefined()
+})
+
 test("wait for publish confirms", async () => {
   const amqp = getNewClient()
   const conn = await amqp.connect()

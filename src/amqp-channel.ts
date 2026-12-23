@@ -86,7 +86,6 @@ export class AMQPChannel {
    */
   close(reason = "", code = 200): Promise<void> {
     if (this.closed) return this.rejectClosed()
-    this.closed = true
     const frame = new AMQPFrame.Writer({
       bufferSize: 512,
       type: AMQPFrame.Type.METHOD,
@@ -99,6 +98,7 @@ export class AMQPChannel {
     frame.writeUint16(0) // failing-class-id
     frame.writeUint16(0) // failing-method-id
     frame.finalize()
+    this.closed = true // after building the frame, which throws if the reason is too long
     return this.sendRpc(frame)
   }
 
