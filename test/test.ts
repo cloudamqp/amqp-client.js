@@ -436,6 +436,21 @@ test("wait for publish confirms", async () => {
   expect(tags).toEqual([3, 4])
 })
 
+test("confirmSelect can be called again on a confirm channel", async () => {
+  const amqp = getNewClient()
+  const conn = await amqp.connect()
+  const ch = await conn.channel()
+  await ch.confirmSelect()
+  expect(await ch.basicPublish("amq.fanout", "rk", "body")).toEqual(1)
+  await ch.confirmSelect()
+  const tag = await Promise.race([
+    ch.basicPublish("amq.fanout", "rk", "body"),
+    new Promise((resolve) => setTimeout(resolve, 1000, "not confirmed")),
+  ])
+  expect(tag).toEqual(2)
+  await conn.close()
+})
+
 test("can handle returned messages", async () => {
   const amqp = getNewClient()
   const conn = await amqp.connect()

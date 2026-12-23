@@ -665,7 +665,8 @@ export abstract class AMQPBaseClient {
             case AMQPFrame.ClassId.CONFIRM: {
               switch (methodId) {
                 case AMQPFrame.ConfirmMethod.SELECT_OK: {
-                  channel.confirmId = 1
+                  // The broker keeps counting if the channel is already in confirm mode
+                  channel.confirmId ||= 1
                   channel.resolveRPC()
                   break
                 }
