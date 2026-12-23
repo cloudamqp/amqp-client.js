@@ -431,6 +431,45 @@ test("session.stop() during reconnection stops the loop", () =>
     { reconnectInterval: 200, maxRetries: 10 },
   ))
 
+test("session.stop() during a reconnection attempt doesn't leave a connection open", async () => {
+  const session = await AMQPSession.connect("amqp://127.0.0.1", { reconnectInterval: 20 })
+  const client = testClient(session) as AMQPClient
+  const connect = client.connect.bind(client)
+  let reconnect: ReturnType<typeof connect> | undefined
+  let stopped: Promise<void> | undefined
+  vi.spyOn(client, "connect").mockImplementation(() => {
+    reconnect = connect()
+    stopped = session.stop()
+    return reconnect
+  })
+
+  client.socket?.destroy()
+  await vi.waitFor(() => expect(stopped).toBeDefined())
+  await stopped
+  await reconnect
+  await vi.waitFor(() => expect(client.socket).toBeUndefined())
+  expect(client.closed).toBe(true)
+})
+
+test("session.stop() during beforeConnect skips the reconnection attempt", async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let calls = 0
+  const session = await AMQPSession.connect("amqp://127.0.0.1", {
+    reconnectInterval: 20,
+    beforeConnect: () => (++calls === 2 ? gate : undefined),
+  })
+  const client = testClient(session) as AMQPClient
+  const connectSpy = vi.spyOn(client, "connect")
+
+  client.socket?.destroy()
+  await vi.waitFor(() => expect(calls).toBe(2))
+  await session.stop()
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(connectSpy).not.toHaveBeenCalled()
+})
+
 test("session.stop() when already disconnected does not throw", () =>
   withSession(
     async (session) => {

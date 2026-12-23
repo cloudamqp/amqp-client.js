@@ -647,10 +647,17 @@ export class AMQPSession<
       // before the socket opens; a throw here is treated like a failed connect.
       try {
         await this.beforeConnect?.()
+        if (this.stopped) continue
         await this.client.connect()
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err))
         this.client.logger?.warn("AMQP-Client reconnect error:", error.message)
+        continue
+      }
+
+      // stop() was called while connecting. It saw a closed client, so close the new connection here
+      if (this.stopped && !this.client.closed) {
+        await this.client.close().catch(() => {})
         continue
       }
 
