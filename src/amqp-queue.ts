@@ -353,6 +353,11 @@ export class AMQPQueue<
     for (const sub of this.subscriptions) {
       try {
         const consumer = await this.openConsumer(sub.def)
+        if (!this.subscriptions.has(sub)) {
+          // Cancelled while the consumer was opened, closing the channel requeues unacked messages
+          await consumer.channel.close().catch(() => {})
+          continue
+        }
         sub.setConsumer(consumer)
         this.session.logger?.debug(`Recovered consumer for queue: ${this.name}`)
       } catch (err) {

@@ -617,6 +617,40 @@ test("AMQPQueue (session-backed).subscribe() recovers after reconnect", async ()
   )
 })
 
+test("a subscription cancelled during recovery stays cancelled", async () => {
+  let connectCount = 0
+  let resolveReconnected!: () => void
+  const reconnected = new Promise<void>((resolve) => (resolveReconnected = resolve))
+  await withSession(
+    async (session) => {
+      const q = await session.queue("test-cancel-recovery-" + Math.random(), { durable: false })
+      const received: (string | null)[] = []
+      const sub = await q.subscribe((msg) => {
+        received.push(msg.bodyString())
+      })
+
+      const openSpy = vi.spyOn(session, "openChannel")
+      ;(testClient(session) as AMQPClient).socket?.destroy()
+      await vi.waitFor(() => expect(openSpy).toHaveBeenCalled(), { interval: 1 })
+      await sub.cancel()
+      await reconnected
+
+      await q.publish("after-cancel")
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(received).toEqual([])
+      expect((await q.get())?.bodyString()).toBe("after-cancel")
+      await q.delete()
+    },
+    {
+      reconnectInterval: 20,
+      onconnect: () => {
+        connectCount++
+        if (connectCount === 2) resolveReconnected()
+      },
+    },
+  )
+})
+
 test("session.exchange() declares an exchange and returns AMQPExchange", () =>
   withSession(async (session) => {
     const xName = "test-exchange-" + Math.random()
