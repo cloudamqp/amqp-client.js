@@ -56,7 +56,7 @@ export class AMQPRPCClient<
       // noAck: true they are acknowledged on delivery and cannot be requeued.
       const parsers = this.session.parsers
       const coders = this.session.coders
-      await ch.basicConsume(DIRECT_REPLY_TO, { noAck: true }, async (msg) => {
+      const consumer = await ch.basicConsume(DIRECT_REPLY_TO, { noAck: true }, async (msg) => {
         const id = msg.properties.correlationId
         if (id === undefined) return
         const entry = this.pending.get(id)
@@ -70,6 +70,11 @@ export class AMQPRPCClient<
           entry.reject(err instanceof Error ? err : new Error(String(err)))
         }
       })
+      // Replies can't arrive once the consumer is gone, so don't leave calls waiting
+      consumer.wait().then(
+        () => this.rejectAllPending(new Error("RPC channel closed")),
+        (err) => this.rejectAllPending(err),
+      )
       this.ch = ch
       return this
     } catch (err) {
