@@ -1220,6 +1220,44 @@ test("codec: rpcCall one-shot with JSON encoding", () =>
     { defaultContentType: "application/json" },
   ))
 
+test("session.rpcCall() rejects when the connection drops before the reply", () =>
+  withSession(
+    async (session) => {
+      const q = await session.queue("rpc-disconnect-" + Math.random(), { durable: false })
+      const pending = session.rpcCall(q.name, "hello")
+      const outcome = Promise.race([
+        pending.then(
+          () => "resolved",
+          (err: Error) => err.message,
+        ),
+        new Promise((resolve) => setTimeout(resolve, 1500, "still pending")),
+      ])
+      // Wait until the request is in the queue, i.e. the call is waiting for a reply
+      await vi.waitFor(async () => expect(await q.get({ noAck: true })).not.toBeNull())
+      ;(testClient(session) as AMQPClient).socket?.destroy()
+      expect(await outcome).toMatch(/Socket closed/)
+      await vi.waitFor(() => expect(session.closed).toBe(false))
+      await q.delete()
+    },
+    { reconnectInterval: 50 },
+  ))
+
+test("session.rpcCall() rejects when the session is stopped before the reply", async () => {
+  const session = await AMQPSession.connect("amqp://127.0.0.1")
+  const q = await session.queue("", { exclusive: true })
+  const pending = session.rpcCall(q.name, "hello")
+  const outcome = Promise.race([
+    pending.then(
+      () => "resolved",
+      (err: Error) => err.message,
+    ),
+    new Promise((resolve) => setTimeout(resolve, 1500, "still pending")),
+  ])
+  await vi.waitFor(async () => expect(await q.get({ noAck: true })).not.toBeNull())
+  await session.stop()
+  expect(await outcome).toMatch(/RPC channel closed/)
+})
+
 test("subscribe callback receives AMQPMessage with body", () =>
   withSession(async (session) => {
     const q = await session.queue("test-sm-type-" + Math.random(), { durable: false, autoDelete: true })
