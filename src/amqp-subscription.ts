@@ -162,7 +162,8 @@ export class AMQPGeneratorSubscription<P extends ParserMap = {}>
       }
       // Reset on disconnect; unacked messages are requeued by the server when the channel closes
       prev = undefined
-      if (!this.stopped) {
+      // setConsumer() may already have run while the caller was processing a message
+      if (!this.stopped && this.consumer === consumer) {
         await new Promise<void>((resolve) => {
           this.consumerReady = resolve
         })
