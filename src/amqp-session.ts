@@ -308,6 +308,7 @@ export class AMQPSession<
         if (val !== undefined) u.searchParams.set(key, val)
       }
       client = new AMQPClient(u.toString(), options?.tlsOptions, options?.logger)
+      if (options?.vhost !== undefined) client.vhost = options.vhost
     }
     await options?.beforeConnect?.()
     await client.connect()

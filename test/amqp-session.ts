@@ -1447,6 +1447,16 @@ test("name option sets connection name (overrides URL query)", async () => {
   }
 })
 
+test("vhost option overrides the URL path", async () => {
+  const session = await AMQPSession.connect("amqp://127.0.0.1/missing-vhost", { vhost: "/" })
+  try {
+    expect(testClient(session).vhost).toBe("/")
+  } finally {
+    await session.stop()
+  }
+  await expect(AMQPSession.connect("amqp://127.0.0.1", { vhost: "missing-vhost" })).rejects.toThrow(/missing-vhost/)
+})
+
 test("heartbeat option negotiates with broker", async () => {
   const session = await AMQPSession.connect("amqp://127.0.0.1", { heartbeat: 30 })
   try {
