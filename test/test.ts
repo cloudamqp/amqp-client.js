@@ -2,6 +2,7 @@ import { assert, expect, test, beforeEach, vi } from "vitest"
 import { AMQPClient } from "../src/amqp-socket-client.js"
 import { AMQPWebSocketClient } from "../src/amqp-websocket-client.js"
 import { AMQPMessage } from "../src/amqp-message.js"
+import { AMQPView } from "../src/amqp-view.js"
 import type { AMQPError } from "../src/amqp-error.js"
 
 function getNewClient(init?: { frameMax?: number; heartbeat?: number; channelMax?: number }): AMQPClient {
@@ -1079,6 +1080,27 @@ test("connect can be called twice", async () => {
   expect(amqp.closed).toBe(false)
 
   await amqp.close()
+})
+
+test("can publish after reconnecting when the previous connection was blocked", async () => {
+  const amqp = getNewClient()
+  await amqp.connect()
+  // connection.blocked("low on memory"), as sent by the broker on a resource alarm
+  const reason = new TextEncoder().encode("low on memory")
+  const size = 5 + reason.length
+  const blocked = new Uint8Array([1, 0, 0, 0, 0, 0, size, 0, 10, 0, 60, reason.length, ...reason, 206])
+  amqp["parseFrames"](new AMQPView(blocked.buffer))
+  expect(amqp.blocked).toEqual("low on memory")
+
+  const closed = new Promise((resolve) => amqp.socket?.once("close", resolve))
+  amqp.socket?.destroy()
+  await closed
+
+  const conn = await amqp.connect()
+  const ch = await conn.channel()
+  await expect(ch.basicPublish("amq.fanout", "rk", "body")).resolves.toEqual(0)
+  expect(conn.blocked).toBeUndefined()
+  await conn.close()
 })
 
 test("consumer.cancel() on closed channel resolves without error", async () => {

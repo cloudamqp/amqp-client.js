@@ -342,6 +342,7 @@ export abstract class AMQPBaseClient {
                 case AMQPFrame.ConnectionMethod.OPEN_OK: {
                   i += 1 // reserved1
                   this.closed = false
+                  delete this.blocked // state of the previous connection
                   const promise = this.connectPromise
                   if (promise) {
                     const [resolve] = promise
