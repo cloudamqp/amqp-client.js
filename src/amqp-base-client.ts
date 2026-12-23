@@ -295,7 +295,7 @@ export abstract class AMQPBaseClient {
                   startOk.writeLongString(response) // authentication response
                   startOk.writeShortString("") // locale
                   startOk.finalize()
-                  this.send(startOk.toUint8Array()).catch(this.rejectConnect)
+                  this.send(startOk.toUint8Array()).catch((err) => this.rejectConnect(err))
                   break
                 }
                 case AMQPFrame.ConnectionMethod.TUNE: {
@@ -322,7 +322,7 @@ export abstract class AMQPBaseClient {
                   tuneOk.writeUint32(this.frameMax)
                   tuneOk.writeUint16(this.heartbeat)
                   tuneOk.finalize()
-                  this.send(tuneOk.toUint8Array()).catch(this.rejectConnect)
+                  this.send(tuneOk.toUint8Array()).catch((err) => this.rejectConnect(err))
 
                   const open = new AMQPFrame.Writer({
                     bufferSize: 512,
@@ -335,7 +335,7 @@ export abstract class AMQPBaseClient {
                   open.writeUint8(0) // reserved1
                   open.writeUint8(0) // reserved2
                   open.finalize()
-                  this.send(open.toUint8Array()).catch(this.rejectConnect)
+                  this.send(open.toUint8Array()).catch((err) => this.rejectConnect(err))
 
                   break
                 }
