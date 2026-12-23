@@ -410,6 +410,44 @@ test("subscription recovers and receives messages after reconnection", async () 
   )
 })
 
+test("async iterator keeps yielding when the reconnect finishes while a message is processed", async () => {
+  let connectCount = 0
+  let resolveReconnected!: () => void
+  const reconnected = new Promise<void>((resolve) => (resolveReconnected = resolve))
+  await withSession(
+    async (session) => {
+      const q = await session.queue("test-iterator-recovery-" + Math.random(), { durable: false })
+      const sub = await q.subscribe({ prefetch: 1 })
+      await q.publish("first")
+
+      const received: (string | null)[] = []
+      const timer = setTimeout(() => void sub.cancel(), 2000) // ends the loop if it hangs
+      for await (const msg of sub) {
+        received.push(msg.bodyString())
+        if (received.length === 1) {
+          // Still "processing" the first message while the session reconnects
+          ;(testClient(session) as AMQPClient).socket?.destroy()
+          await reconnected
+        } else {
+          break
+        }
+      }
+      clearTimeout(timer)
+
+      // The first message was never acked, so the broker redelivers it
+      expect(received).toEqual(["first", "first"])
+      await q.delete()
+    },
+    {
+      reconnectInterval: 50,
+      onconnect: () => {
+        connectCount++
+        if (connectCount === 2) resolveReconnected()
+      },
+    },
+  )
+})
+
 test("session.stop() during reconnection stops the loop", () =>
   withSession(
     async (session) => {
