@@ -920,6 +920,16 @@ test("should fail to connect to HTTP", async () => {
   await expect(amqp.connect()).rejects.toThrow()
 })
 
+test("connect rejects when a send fails during the handshake", async () => {
+  const amqp = getNewClient()
+  const send = amqp.send.bind(amqp)
+  vi.spyOn(amqp, "send")
+    .mockImplementationOnce(send) // protocol header
+    .mockRejectedValueOnce(new Error("write failed")) // start-ok
+  await expect(amqp.connect()).rejects.toThrow("write failed")
+  expect(amqp.closed).toBe(true)
+})
+
 test("should handle heartbeat timeout correctly", async () => {
   const amqp = getNewClient({ heartbeat: 1 })
   const conn = await amqp.connect()
