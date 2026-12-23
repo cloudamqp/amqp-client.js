@@ -640,6 +640,27 @@ test("can publish all type of properties", async () => {
   expect(msg?.properties).toMatchObject(properties)
 })
 
+test("byte array headers aren't overwritten by later frames", async () => {
+  const amqp = getNewClient()
+  const conn = await amqp.connect()
+  const ch = await conn.channel()
+  const q = await ch.queueDeclare("")
+  await ch.basicPublish("", q.name, "first", { headers: { bytes: new Uint8Array(100).fill(1) } })
+  await ch.basicPublish("", q.name, "second", { headers: { bytes: new Uint8Array(100).fill(2) } })
+
+  // Split every read so that all frames are assembled in the shared frame buffer
+  const onRead = amqp["onRead"].bind(amqp)
+  amqp.socket?.removeAllListeners("data")
+  amqp.socket?.on("data", (buf: Buffer) => {
+    for (let i = 0; i < buf.length; i += 5) onRead(buf.subarray(i, i + 5))
+  })
+  const first = await ch.basicGet(q.name)
+  const second = await ch.basicGet(q.name)
+  expect(first?.properties.headers?.["bytes"]).toEqual(new Uint8Array(100).fill(1))
+  expect(second?.properties.headers?.["bytes"]).toEqual(new Uint8Array(100).fill(2))
+  await conn.close()
+})
+
 test("cannot publish too long strings", async () => {
   const amqp = getNewClient()
   const conn = await amqp.connect()
