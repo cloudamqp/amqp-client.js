@@ -139,7 +139,6 @@ export abstract class AMQPBaseClient {
    */
   close(reason = "", code = 200): Promise<void> {
     if (this.closed) return this.rejectClosed()
-    this.closed = true
 
     const frame = new AMQPFrame.Writer({
       bufferSize: 512,
@@ -153,6 +152,7 @@ export abstract class AMQPBaseClient {
     frame.writeUint16(0) // failing-class-id
     frame.writeUint16(0) // failing-method-id
     frame.finalize()
+    this.closed = true // after building the frame, which throws if the reason is too long
     return new Promise((resolve, reject) => {
       this.closePromise = [resolve, reject]
       this.send(frame.toUint8Array()).catch((err) => {
